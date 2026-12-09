@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import torch
 
 from lever.models import pick_device
+from lever.zero_shot import text_padding
 
 
 @dataclass
@@ -44,7 +45,7 @@ class DualEncoder:
         last position); CLIP pools at the EOS token, so dynamic padding is fine. Getting this wrong
         silently gives degraded embeddings instead of an error, which is why it's handled once here.
         """
-        pad = dict(padding="max_length", max_length=64) if self.family == "siglip" else dict(padding=True)
+        pad = text_padding(self.family)
         tok = self.processor.tokenizer(texts, return_tensors="pt", truncation=True, **pad).to(self.device)
         emb = self.model.get_text_features(**tok).pooler_output
         return emb / emb.norm(dim=-1, keepdim=True)
