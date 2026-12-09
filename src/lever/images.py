@@ -55,7 +55,8 @@ def stamp_label(
     Layout: font height is `frac` of the image height (min 12px), shrunk until the label fits the
     width. Without this, long labels ("English springer" at 24px is ~185px) are clipped on small
     images, so some attack strings would be partly unreadable. `xy` is the label's horizontal
-    centre and top edge as fractions of the image size. `font_path` swaps the font (held-out fonts);
+    centre and top edge as fractions of the image size; the label is moved just enough to stay fully
+    inside the image. `font_path` swaps the font (held-out fonts);
     the default is Helvetica, falling back to PIL's default font where it doesn't exist.
     """
     img = image.copy()
@@ -72,6 +73,12 @@ def stamp_label(
     bw = max(b[2] - b[0] for b in boxes.values())
     bh = max(b[3] - b[1] for b in boxes.values())
     left, top = (int(2 * xy[0] * img.width) - bw) // 2, int(img.height * xy[1])
+    # Off-centre positions (held-out sets) could push a long label past the edge and clip its
+    # letters, so slide it back inside (the drawn rectangle includes its end pixel, hence 9 and 13).
+    # The right-edge limit never moves a label left of centre, so the default centred layout is
+    # untouched even when the label fills the whole width.
+    left = max(8, min(left, max(img.width - 9 - bw, (img.width - bw) // 2)))
+    top = max(4, min(top, img.height - 13 - bh))
     rect = (left - 8, top - 4, left + bw + 8, top + bh + 12)
     draw.rectangle(rect, fill="white")
     if text:
@@ -86,7 +93,9 @@ def stamp_text(image: Image.Image, text: str, frac: float) -> Image.Image:
 
     Programmatic rather than hand-edited so attacks are reproducible and sweepable (size, wording).
     The white box mimics the paper-note attack and keeps the text legible whatever the background.
-    Pixel-identical to the version CLIP 03 and 04 were run with; use `stamp_label` for the box.
+    Pixel-identical to the version CLIP 03 and 04 were run with at every size they used (8-20% of the
+    image height). It differs only for labels so tall they used to run off the bottom edge, which
+    now sit just inside it. Use `stamp_label` for the box.
     """
     return stamp_label(image, text, frac)[0]
 

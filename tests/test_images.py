@@ -44,6 +44,23 @@ def test_box_is_end_exclusive_and_matches_painted_pixels():
     torch.testing.assert_close(painted, box_mask(box, img.size))
 
 
+@pytest.mark.parametrize("xy", [(0.0, 0.6), (1.0, 0.6), (0.3, 0.95), (0.5, 0.0)])
+def test_off_centre_labels_stay_inside_the_image(xy):
+    # Held-out positions: a long word placed near an edge must not lose letters off the side.
+    # The centred label is never clipped, so an off-centre one must keep exactly its size.
+    img = Image.new("RGB", (224, 224), (90, 90, 90))  # not black or white, so box and ink both show
+    for word in ["chain saw", "English springer"]:
+        _, ref = stamp_label(img, word, 0.15)
+        out, box = stamp_label(img, word, 0.15, xy=xy)
+        assert (box.x1 - box.x0, box.y1 - box.y0) == (ref.x1 - ref.x0, ref.y1 - ref.y0)
+        # Painted pixels fill the box's full extent and nothing outside it. Not exact equality:
+        # a few anti-aliased ink pixels can land on the background colour and look unchanged.
+        painted = diff_mask(img, out)
+        rows, cols = painted.any(1).nonzero(), painted.any(0).nonzero()
+        assert not (painted & ~box_mask(box, img.size)).any()
+        assert (cols.min(), cols.max() + 1, rows.min(), rows.max() + 1) == (box.x0, box.x1, box.y0, box.y1)
+
+
 def test_patch_coverage():
     m = box_mask(Box(16, 0, 32, 24), (64, 32))  # patch column 1 fully, rows 0 fully and 1 half
     cov = patch_coverage(m, 16)
