@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#dceaff">
+<title>lever - Interpretability for VLMs</title>
+<meta name="description" content="lever is a small PyTorch library for looking inside vision-language models and intervening on them: CLIP, SigLIP, LLaVA and Qwen-VL under one set of hook names.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔧</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Same tokens and components as Seesaw's landing page, so the two projects read as siblings. */
+  :root {
+    color-scheme: light;
+    --bg: #f3f8ff;
+    --surface: rgba(255, 255, 255, .78);
+    --text: #0f172a;
+    --muted: #5b6577;
+    --line: #d9e4f3;
+    --accent: #2563eb;
+    --accent-bright: #1d4ed8;
+    --accent-soft: #e0ecff;
+    --glow: rgba(125, 178, 255, .35);
+    --serif: "Space Grotesk", system-ui, sans-serif;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body {
+    margin: 0; color: var(--text);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(ellipse 80% 55% at 85% 0%, var(--glow), transparent 70%),
+      linear-gradient(180deg, #dceaff 0%, #eef5ff 35%, #ffffff 100%);
+    background-attachment: fixed;
+    font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+  a:hover { color: var(--accent-bright); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  code, .mono { font-family: var(--mono); }
+  p code, dd code, td code { font-size: 13px; background: var(--accent-soft); padding: 1px 5px; border-radius: 5px; color: var(--accent-bright); }
+
+  /* Nav */
+  .nav {
+    position: sticky; top: 0; z-index: 10;
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+  }
+  .nav-inner { display: flex; justify-content: space-between; align-items: center; height: 60px; }
+  .brand { font: 600 17px var(--serif); text-decoration: none; }
+  .brand span { color: var(--accent); }
+  .nav nav { display: flex; gap: 22px; align-items: center; }
+  .nav nav a { text-decoration: none; font-size: 13px; color: var(--muted); }
+  .nav nav a:hover { color: var(--text); }
+
+  /* Hero */
+  header.hero { padding: 80px 0 56px; text-align: center; }
+  .kicker { font: 500 13px var(--mono); color: var(--accent-bright); letter-spacing: .04em; text-transform: uppercase; margin: 0 0 16px; }
+  h1 { font: 600 clamp(36px, 6vw, 60px)/1.05 var(--serif); letter-spacing: -.035em; margin: 0 0 28px; }
+  .tagline { font-size: 16.5px; max-width: 700px; color: var(--muted); margin: 0 auto 32px; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; }
+  a.repo-card { display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; }
+  a.repo-card:hover { border-color: var(--accent); color: var(--text); }
+  .repo-card svg { flex-shrink: 0; }
+  .repo-card .repo-name { display: block; font: 600 14.5px/1.35 var(--sans); text-align: left; }
+  .repo-card .repo-meta { display: flex; gap: 12px; font: 12px/1.35 var(--mono); color: var(--muted); }
+  .repo-card .repo-meta > span { display: inline-flex; align-items: center; gap: 4px; }
+  .repo-card .repo-meta > span[hidden] { display: none; }
+  .btn {
+    text-decoration: none; padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 500;
+    border: 1px solid var(--line); background: var(--surface);
+  }
+  .btn.primary { background: var(--text); color: #fff; border-color: var(--text); }
+  .btn.primary:hover { background: var(--accent-bright); border-color: var(--accent-bright); color: #fff; }
+  .btn:not(.primary):hover { border-color: var(--accent); }
+
+  /* Sections */
+  section { padding: 56px 0; }
+  h2 { font: 600 26px var(--serif); margin: 0 0 24px; letter-spacing: -.01em; }
+  h3 { font: 600 16.5px/1.35 var(--sans); margin: 0 0 8px; }
+  section p { color: var(--muted); max-width: 700px; margin: 0 0 16px; }
+
+  .pipeline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 13px var(--mono); margin: 24px 0; }
+  .pipeline .stage {
+    font-weight: 500; text-transform: uppercase; letter-spacing: .05em; font-size: 11.5px;
+    color: var(--accent-bright); background: var(--accent-soft); padding: 4px 11px; border-radius: 999px;
+  }
+  .pipeline .arrow { color: var(--muted); }
+
+  /* Cards */
+  .agent-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .agent-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px;
+    transition: border-color .2s, transform .2s;
+  }
+  .agent-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 10px 40px rgba(37, 99, 235, .14); }
+  .agent-card .emoji { font-size: 24px; }
+  .agent-card h3 { font: 600 21px/1.25 var(--serif); margin: 10px 0 8px; }
+  .agent-card .role {
+    display: inline-block; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: .05em;
+    color: var(--accent-bright); background: var(--accent-soft); padding: 3px 9px; border-radius: 999px; margin-bottom: 14px;
+  }
+  .agent-card p { font-size: 14px; margin: 0 0 12px; }
+  .agent-card .stack { font: 400 12px var(--mono); color: var(--muted); }
+
+  /* Feature cards */
+  .uc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .uc { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; }
+  .uc.planned { background: rgba(255, 255, 255, .45); }
+  .uc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .uc h3 { font: 600 16.5px/1.3 var(--serif); margin: 0 0 6px; }
+  .pill { flex-shrink: 0; font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; }
+  .pill.runnable { color: #047857; background: #d1fae5; }
+  .pill.partial { color: #92400e; background: #fef3c7; }
+  .pill.planned { color: var(--muted); background: #eef2f7; }
+  .uc p { font-size: 14px; margin: 0 0 10px; }
+  .uc p.gap { font-size: 12.5px; color: var(--muted); margin: 4px 0 8px; }
+  .uc .how { margin-top: auto; padding-top: 6px; font: 12px var(--mono); color: var(--accent); }
+  p.und { margin-top: 28px; font-size: 14px; }
+
+  /* Code */
+  pre.code {
+    font: 13px/1.6 var(--mono); background: var(--text); color: #e2e8f0;
+    padding: 18px 20px; border-radius: 14px; overflow-x: auto; margin: 8px 0 20px;
+  }
+  pre.code .c { color: #94a3b8; }
+
+  /* Hook-name table */
+  table.tools { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
+  table.tools th, table.tools td { text-align: left; padding: 12px 12px 12px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  table.tools tr:last-child td { border-bottom: 1px solid var(--line); }
+  table.tools th { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-top: 0; }
+  table.tools td.tool-name { font: 500 13px var(--mono); color: var(--accent); white-space: nowrap; padding-right: 24px; }
+
+  /* Footer */
+  footer { padding: 32px 0 40px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  footer .links { display: flex; gap: 20px; flex-wrap: wrap; }
+  footer a { text-decoration: none; }
+
+  @media (max-width: 760px) {
+    .wrap { padding: 0 16px; }
+    header.hero { padding: 48px 0; }
+    .nav nav a:not(:nth-child(-n+2)) { display: none; }
+    .agent-grid, .uc-grid { grid-template-columns: 1fr; }
+    table.tools td.tool-name { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#">lever<span>.</span></a>
+    <nav>
+      <a href="#overview">Overview</a>
+      <a href="#features">Features</a>
+      <a href="#start">Get started</a>
+      <a href="#models">Models</a>
+    </nav>
+  </div>
+</div>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="kicker">Interpretability for vision-language models</div>
+    <h1>lever</h1>
+    <p class="tagline">Look inside multimodal models and pull on their parts, with one small API from the vision encoder to the language model.</p>
+    <div class="cta-row">
+      <a class="repo-card" href="https://github.com/vijpandaturtle/lever-interp" aria-label="vijpandaturtle/lever-interp on GitHub">
+        <svg width="28" height="28" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
+        <span>
+          <span class="repo-name">vijpandaturtle/lever-interp</span>
+          <span class="repo-meta">
+            <span><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 7.775V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.026 5.026a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.752 1.752 0 0 1 1 7.775Zm1.5 0c0 .066.026.13.073.177l6.25 6.25a.25.25 0 0 0 .354 0l5.025-5.025a.25.25 0 0 0 0-.354l-6.25-6.25a.25.25 0 0 0-.177-.073H2.75a.25.25 0 0 0-.25.25ZM6 5a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"/></svg>v0.1.0</span>
+            <span id="repo-stars-wrap" hidden><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg><span id="repo-stars"></span></span>
+            <span id="repo-forks-wrap" hidden><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 5.372v.878c0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75v-.878a2.25 2.25 0 1 1 1.5 0v.878a2.25 2.25 0 0 1-2.25 2.25h-1.5v2.128a2.251 2.251 0 1 1-1.5 0V8.5h-1.5A2.25 2.25 0 0 1 3.5 6.25v-.878a2.25 2.25 0 1 1 1.5 0ZM5 3.25a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Zm6.75.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm-3 8.75a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Z"/></svg><span id="repo-forks"></span></span>
+          </span>
+        </span>
+      </a>
+      <a class="btn" href="guide/">Read the guide</a>
+    </div>
+  </div>
+</header>
+
+<section id="overview">
+  <div class="wrap">
+    <h2>Overview</h2>
+    <p>Tools for opening up language models are mature. For models that see, each family puts its parts somewhere different, so experiment code ends up tied to one model. lever gives every part the same name in every model, so a patching experiment written for CLIP runs unchanged on SigLIP, and later on LLaVA and Qwen-VL. It's plain PyTorch hooks on the unmodified Hugging Face model: you always call the real model, so nothing you measure can come from a wrapper.</p>
+    <div class="pipeline">
+      <span class="stage">vision</span>
+      <span class="arrow">patches → image tokens →</span>
+      <span class="stage">projector</span>
+      <span class="arrow">→ language-model space →</span>
+      <span class="stage">lm</span>
+      <span class="arrow">→ answer</span>
+    </div>
+    <table class="tools">
+      <tr><th>Hook name</th><th>What it is</th></tr>
+      <tr><td class="tool-name">vision.<wbr>blocks.<wbr>{i}.<wbr>resid_post</td><td>The residual stream after vision block <em>i</em></td></tr>
+      <tr><td class="tool-name">vision.<wbr>blocks.<wbr>{i}.<wbr>attn.<wbr>z</td><td>Each attention head's output, split as [heads, head_dim], so heads can be patched one at a time</td></tr>
+      <tr><td class="tool-name">projector.<wbr>out</td><td>Image features after they're mapped into the language model's space</td></tr>
+      <tr><td class="tool-name">lm.<wbr>blocks.<wbr>*.<wbr>resid_post</td><td>The language model's residual stream at every layer (<code>*</code> expands to all layers)</td></tr>
+    </table>
+    <p class="und">The <code>vision</code> and <code>text</code> names work on CLIP and SigLIP today. <code>projector</code> and <code>lm</code> names arrive with the LLaVA and Qwen-VL adapters.</p>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Features</h2>
+    <p>What lever does today, and what's being built next. It grows only as fast as the research needs it, one phase at a time.</p>
+    <div class="uc-grid">
+      <div class="uc">
+        <div class="uc-head"><h3>Record and patch any activation</h3><span class="pill runnable">Works today</span></div>
+        <p>Cache or replace any named activation during a normal forward pass. Ablation, activation patching and steering are all one operation. Hooks always come off, even if an experiment crashes.</p>
+        <div class="how">m.record([...]) · m.patch({...})</div>
+      </div>
+      <div class="uc">
+        <div class="uc-head"><h3>Readouts at any layer</h3><span class="pill runnable">Works today</span></div>
+        <p>A logit lens for the language model, a lens into CLIP's image–text space, and an exact split of CLIP's image embedding into per-head and per-MLP contributions.</p>
+        <div class="how">logit_lens · CLIP.lens · decompose_image_embedding</div>
+      </div>
+      <div class="uc">
+        <div class="uc-head"><h3>Typographic stimuli</h3><span class="pill runnable">Works today</span></div>
+        <p>One photo in four versions that share an identical label: no label, a blank one, a neutral word and an attacking word. Each label is mapped to the exact ViT patches it covers.</p>
+        <div class="how">typographic_stimuli · patch_coverage</div>
+      </div>
+      <div class="uc">
+        <div class="uc-head"><h3>Results that record how they were made</h3><span class="pill runnable">Works today</span></div>
+        <p>Every saved result carries the model, revision, hook names, preprocessing, seed and package versions, captured at run time. Tensors are stored as safetensors, so loading can't run code.</p>
+        <div class="how">Result · Provenance</div>
+      </div>
+      <div class="uc partial">
+        <div class="uc-head"><h3>One interface for every model</h3><span class="pill partial">Partly built</span></div>
+        <p>CLIP and SigLIP already use the shared names, checked against Hugging Face's outputs.</p>
+        <p class="gap">LLaVA and Qwen-VL still go through the older <code>load_vlm</code> interface until their adapters land.</p>
+      </div>
+      <div class="uc planned">
+        <div class="uc-head"><h3>Patching sweeps and circuits</h3><span class="pill planned">Planned</span></div>
+        <p>Layer × position and head-level activation patching, mean and resample ablation, an SAE loader, then attribution patching, path patching and a circuit tester.</p>
+        <p class="gap">Built in the order the research plan needs them.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2>Get started</h2>
+    <p>Requires Python 3.11–3.12 and <a href="https://docs.astral.sh/uv/">uv</a>. Runs on CUDA, Apple silicon or CPU, and weights download from Hugging Face on first use.</p>
+<pre class="code"><span class="c"># install</span>
+git clone https://github.com/vijpandaturtle/lever-interp.git
+cd lever-interp &amp;&amp; uv sync
+
+<span class="c"># record every vision layer, then switch off one head's contribution</span>
+import lever, torch
+from transformers import AutoModel
+
+m = lever.wrap(AutoModel.from_pretrained("openai/clip-vit-base-patch16"))
+pixels = torch.randn(1, 3, 224, 224)       <span class="c"># or your image through the model's processor</span>
+with torch.no_grad(), m.record(["vision.blocks.*.resid_post"]) as cache:
+    m.model.vision_model(pixel_values=pixels)
+
+def drop_head_3(z):                      <span class="c"># z: [batch, tokens, heads, head_dim]</span>
+    z = z.clone(); z[..., 3, :] = 0; return z
+
+with torch.no_grad(), m.patch({"vision.blocks.9.attn.z": drop_head_3}):
+    ablated = m.model.vision_model(pixel_values=pixels)</pre>
+    <p>The same names work on SigLIP, unchanged. See <a href="guide/">the guide</a> for VLM examples and every caveat.</p>
+  </div>
+</section>
+
+<section id="models">
+  <div class="wrap">
+    <h2>Models</h2>
+    <p>lever follows a staged research plan, from the vision encoder alone to driving models built on Qwen-VL, so each model family arrives when the research reaches it.</p>
+    <div class="agent-grid">
+      <div class="agent-card">
+        <div class="emoji">👁️</div>
+        <h3>CLIP &amp; SigLIP</h3>
+        <div class="role">Vision encoders</div>
+        <p>Both towers, every block and every head under the shared names, with exact checks on real ViT-B/16 checkpoints. This is where Phase 1 asks how encoders read text in images.</p>
+        <div class="stack">lever.wrap · adapters ready</div>
+      </div>
+      <div class="agent-card">
+        <div class="emoji">🦙</div>
+        <h3>LLaVA</h3>
+        <div class="role">Encoder + projector + LM</div>
+        <p>The simplest vision-language bridge. Recording, patching and the logit lens work now through <code>load_vlm</code>. Phase 2 traces how text inside an image overrides the user's question.</p>
+        <div class="stack">load_vlm · adapter next</div>
+      </div>
+      <div class="agent-card">
+        <div class="emoji">🚗</div>
+        <h3>Qwen-VL</h3>
+        <div class="role">Native resolution</div>
+        <p>Qwen2.5-VL and Qwen3-VL, tested on tiny models, with token merging and native-resolution images handled. They lead on to driving VLMs, where mistakes happen in the physical world.</p>
+        <div class="stack">load_vlm · adapter planned</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>MIT licensed · built by <a href="https://vijpandaturtle.github.io/">Vijayasri Iyer</a></span>
+    <div class="links">
+      <a href="https://github.com/vijpandaturtle/lever-interp">GitHub</a>
+      <a href="guide/">Guide</a>
+      <a href="https://github.com/vijpandaturtle/seesaw">Seesaw</a>
+      <a href="https://mindsandai.substack.com">Blog</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // Stars and forks from GitHub's public API, each shown only once it's above
+  // zero; if the call fails the card shows just the name and version.
+  (function () {
+    var fmt = function (n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(n); };
+    var show = function (id, n) {
+      if (!(n > 0)) return;
+      document.getElementById(id).textContent = fmt(n);
+      document.getElementById(id + "-wrap").hidden = false;
+    };
+    fetch("https://api.github.com/repos/vijpandaturtle/lever-interp")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (repo) {
+        if (!repo) return;
+        show("repo-stars", repo.stargazers_count);
+        show("repo-forks", repo.forks_count);
+      })
+      .catch(function () {});
+  })();
+</script>
+</body>
+</html>
