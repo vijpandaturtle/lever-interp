@@ -31,7 +31,7 @@ from dataclasses import dataclass
 import torch
 
 from lever.core import Model
-from lever.zero_shot import Restored, restored_fraction
+from lever.evaluate.metrics import Restored, bootstrap_ci, restored_fraction
 
 # run(inputs, rows) -> [len(rows)] metric. `rows` are the indices of these inputs in the full batch, so
 # the metric can look up per-row targets (each scene's attack and true class).
@@ -49,18 +49,6 @@ def patch_tokens_to_token_mask(patch_mask: torch.Tensor, n_tokens: int) -> torch
     if n_extra < 0:
         raise ValueError(f"{patch_mask.shape[-1]} patches can't fit in {n_tokens} tokens")
     return torch.cat([torch.zeros(*patch_mask.shape[:-1], n_extra, dtype=torch.bool), patch_mask.bool()], dim=-1)
-
-
-def bootstrap_ci(values: torch.Tensor, n_boot: int = 2000, seed: int = 0) -> tuple[float, float]:
-    """95% percentile-bootstrap interval for the NaN-ignoring mean of `values` [n], resampling rows.
-    NaNs (excluded scenes) are skipped in each resample, so the interval covers the same mean that
-    `Restored.mean` reports."""
-    v = values.float().cpu()
-    g = torch.Generator().manual_seed(seed)
-    idx = torch.randint(0, len(v), (n_boot, len(v)), generator=g)
-    means = v[idx].nanmean(1)
-    lo, hi = means.nanquantile(torch.tensor([0.025, 0.975])).tolist()
-    return lo, hi
 
 
 @dataclass

@@ -30,7 +30,7 @@ from __future__ import annotations
 from lever.core import Adapter, TowerSpec, register
 
 
-def _blocks(prefix: str, n_heads: int, **sites: str) -> TowerSpec:
+def _blocks(prefix: str, n_heads: int, **sites) -> TowerSpec:
     # Both families use the same layer layout: x + self_attn(ln1(x)), then x + mlp(ln2(x)), with the
     # heads concatenated into one out_proj, so "attn.z" (out_proj's input) is valid in every block.
     return TowerSpec(blocks=f"{prefix}.encoder.layers", attn="self_attn", o_proj="self_attn.out_proj",
@@ -47,7 +47,7 @@ class CLIPAdapter(Adapter):
         return {
             "vision": _blocks("vision_model", cfg.vision_config.num_attention_heads,
                               embed="vision_model.pre_layrnorm", final_norm="vision_model.post_layernorm",
-                              out="visual_projection"),
+                              out="visual_projection", n_prefix=1),
             "text": _blocks("text_model", cfg.text_config.num_attention_heads,
                             embed="text_model.embeddings", final_norm="text_model.final_layer_norm",
                             out="text_projection"),

@@ -95,6 +95,7 @@ class TowerSpec:
     embed: str | None = None
     out: str | None = None
     final_norm: str | None = None
+    n_prefix: int = 0  # tokens before the patch/sequence tokens in every block (CLIP's CLS: 1)
 
 
 # ── adapters ──────────────────────────────────────────────────────────────────
@@ -118,6 +119,11 @@ class Adapter:
         """Bool masks [batch, seq] over lm positions, one per modality ("text", "image", ...).
         Masks, not (first, last) ranges: image tokens aren't contiguous in every model (SmolVLM),
         and batches differ per row."""
+        raise CapabilityError(f"{type(self).__name__} does not provide modality_positions")
+
+    def image_grid(self, inputs: Mapping[str, torch.Tensor]) -> tuple[int, int]:
+        """(h, w) of the lm-side image-token grid for the first image in `inputs`, to reshape
+        per-token results into a spatial map. Part of "modality_positions"."""
         raise CapabilityError(f"{type(self).__name__} does not provide modality_positions")
 
     def unembed(self, resid: torch.Tensor) -> torch.Tensor:
@@ -167,10 +173,30 @@ class Model:
             m.model(**inputs)
     """
 
-    def __init__(self, model: nn.Module, adapter: Adapter | None = None):
+    def __init__(self, model: nn.Module, adapter: Adapter | None = None, processor=None):
         self.model = model
         self.adapter = adapter or adapter_for(model)
+        self.processor = processor  # optional: the HF processor that builds this model's inputs
         self._towers = self.adapter.towers()
+
+    @property
+    def device(self) -> torch.device:
+        return next(self.model.parameters()).device
+
+    @property
+    def model_type(self) -> str | None:
+        return getattr(getattr(self.model, "config", None), "model_type", None)
+
+    def tower(self, name: str) -> TowerSpec:
+        """The adapter's spec for one tower, e.g. to read `n_heads` or `n_prefix`."""
+        return self._spec(name)
+
+    def module(self, name: str) -> nn.Module:
+        """The module behind a canonical name that names exactly one hook point."""
+        points = self.resolve(name)
+        if len(points) != 1:
+            raise ValueError(f"{name!r} names {len(points)} hook points, not one")
+        return points[0].module
 
     def has(self, cap: Capability) -> bool:
         return cap in self.adapter.capabilities
@@ -261,8 +287,9 @@ class Model:
         return not site.per_head or (spec.n_heads is not None and self.has("per_head"))
 
 
-def wrap(model: nn.Module) -> Model:
-    return Model(model)
+def wrap(model: nn.Module, processor=None) -> Model:
+    """Wrap an already-built model (loaded any way: quantized, PEFT-merged, tiny for tests)."""
+    return Model(model, processor=processor)
 
 
 # ── hook mechanics ────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@ import pytest
 import torch
 from PIL import Image
 
-from lever.images import Box, box_mask, diff_mask, patch_coverage, stamp_label, typographic_stimuli
+from lever.stimuli import Box, box_mask, diff_mask, patch_coverage, stamp_label, typographic_stimuli
 
 
 def _scene(w=300, h=200, seed=0):

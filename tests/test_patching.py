@@ -1,4 +1,4 @@
-"""lever.patching: the sweep's numbers obey facts that hold for any weights.
+"""lever.intervene.patching: the sweep's numbers obey facts that hold for any weights.
 
   - Overwriting every token at any site makes the run identical to the source: restoration 1.0.
   - At block 0's input no information has moved between tokens, so if source differs from base in
@@ -10,12 +10,13 @@ perturbed CLIP and SigLIP.
 
 import pytest
 import torch
-from test_adapters_contrastive import _clip, _perturb, _siglip
-from test_zero_shot import _StubTokenizer
+from test_models_contrastive import _clip, _perturb, _siglip
+from test_readouts import _StubTokenizer
 
 import lever
-from lever.patching import bootstrap_ci, patch_sweep, patch_tokens_to_token_mask
-from lever.zero_shot import ZeroShotHead, logit_diff
+from lever.evaluate import bootstrap_ci
+from lever.intervene import patch_sweep, patch_tokens_to_token_mask
+from lever.evaluate import ZeroShotHead, logit_diff
 
 PATCH, SIDE = 8, 32  # tiny ViT: 4x4 = 16 patches
 

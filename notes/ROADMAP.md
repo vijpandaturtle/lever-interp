@@ -42,7 +42,8 @@ Start with `llava-interleave-qwen-0.5b` locally, then confirm on `llava-1.5-7b` 
 
 ## Tooling backlog
 - [ ] Attention-pattern capture (`attn_implementation="eager"`)
-- [ ] Activation-patching helper over (layer, position-set) grids
+- [x] Activation-patching helper over (layer, position-set) grids (`lever.intervene.patch_sweep`)
+- [x] LLaVA / Qwen2.5-VL / Qwen3-VL adapters under the canonical names; zero/mean ablation and steering
 - [ ] Map image tokens → pixel boxes for overlays
 - [ ] Batched dataset runner (for TextSpan, probes)
 

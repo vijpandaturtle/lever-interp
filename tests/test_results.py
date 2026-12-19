@@ -5,10 +5,9 @@ import json
 import pytest
 import torch
 from conftest import _qwen25, qwen_inputs
-from test_core import _Qwen25
 from transformers import CLIPImageProcessor
 
-from lever.core import Model
+import lever
 from lever.results import SCHEMA_VERSION, Provenance, Result
 
 
@@ -16,16 +15,16 @@ from lever.results import SCHEMA_VERSION, Provenance, Result
 def qwen():
     torch.manual_seed(0)
     hf = _qwen25().eval()
-    return Model(hf, _Qwen25(hf)), qwen_inputs(hf)
+    return lever.wrap(hf), qwen_inputs(hf)
 
 
 def test_provenance_reads_live_objects(qwen):
     m, _ = qwen
     proc = CLIPImageProcessor(crop_size=224, image_mean=[0.5, 0.5, 0.5])
     p = Provenance.capture(m, ["lm.blocks.*.resid_post"], processor=proc, seed=0)
-    assert p.model_type == "qwen2_5_vl" and p.adapter == "_Qwen25"
+    assert p.model_type == "qwen2_5_vl" and p.adapter == "Qwen25VLAdapter"
     assert p.revision is None  # config-built model: no hub revision, and none invented
-    assert p.dtype == "float32" and p.capabilities == ["per_head", "strict_residual"]
+    assert p.dtype == "float32" and p.capabilities == ["modality_positions", "per_head", "strict_residual", "unembed"]
     assert p.preprocessing["image_mean"] == [0.5, 0.5, 0.5]
     assert "torch" in p.versions
     json.dumps(p.preprocessing)  # whatever the processor held is now JSON-safe

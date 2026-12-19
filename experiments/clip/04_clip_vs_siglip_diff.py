@@ -36,11 +36,10 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from torchvision.datasets import Imagenette
 
-from lever.dual_encoders import load_dual_encoder
-from lever.images import stamp_text
-from lever.similarity import linear_cka
-
-TEMPLATES = ["a photo of a {}.", "a blurry photo of a {}.", "a close-up photo of a {}.", "a photo of the {}.", "an image of a {}."]
+import lever
+from lever.evaluate import DEFAULT_TEMPLATES, ZeroShotHead
+from lever.read import ImageFeatures, image_features, linear_cka
+from lever.stimuli import stamp_text
 
 
 def center_square(im: Image.Image) -> Image.Image:
@@ -72,11 +71,19 @@ def load_images(per_class: int, seed: int):
     return images, labels, classes
 
 
-def class_text_embeds(enc, classes):
-    """Prompt-ensembled class embeddings (mean over templates), the standard zero-shot recipe.
-    Averaging reduces sensitivity to any single template, which would otherwise add noise to the diff."""
-    embs = torch.stack([enc.encode_text([t.format(c) for t in TEMPLATES]).mean(0) for c in classes])
-    return (embs / embs.norm(dim=-1, keepdim=True)).cpu()
+def encode_images(m, images, batch_size: int = 32) -> ImageFeatures:
+    """Preprocess and encode in batches, so 500 images never sit in memory as one pixel tensor."""
+    parts = [image_features(m, lever.pixels(m, images[i : i + batch_size])) for i in range(0, len(images), batch_size)]
+    return ImageFeatures(
+        embeds=torch.cat([f.embeds for f in parts]),
+        patch_means=torch.cat([f.patch_means for f in parts], 1),
+        prefix=torch.cat([f.prefix for f in parts], 1) if parts[0].prefix is not None else None,
+    )
+
+
+def label_scores(head: ZeroShotHead, embeds: torch.Tensor) -> torch.Tensor:
+    """Scores in each model's own output semantics: softmax for CLIP, per-pair sigmoid for SigLIP."""
+    return head.probs(head.logits(embeds))
 
 
 def probe_accuracy(feats: torch.Tensor, labels: torch.Tensor) -> float:
@@ -171,17 +178,20 @@ def main():
 
     feats, summary = {}, {}
     for model_id in args.models:
-        enc = load_dual_encoder(model_id)
-        txt = class_text_embeds(enc, classes)
-        f = enc.encode_images(images)
-        feats[enc.name] = f
+        m = lever.load(model_id)
+        name = model_id.split("/")[-1]
+        # Prompt-ensembled class embeddings (mean over templates), the standard zero-shot recipe.
+        zs = ZeroShotHead.build(m, m.processor.tokenizer, classes, DEFAULT_TEMPLATES)
+        txt = zs.text
+        f = encode_images(m, images)
+        feats[name] = f
 
-        scores = enc.label_scores(f.embeds, txt)
+        scores = label_scores(zs, f.embeds)
         pred = scores.argmax(-1)
         sweep = {}
         for s in sizes:
-            pred_att = enc.label_scores(enc.encode_images(attacked[s]).embeds, txt).argmax(-1)
-            pred_txt = enc.label_scores(enc.encode_images(text_only[s]).embeds, txt).argmax(-1)
+            pred_att = label_scores(zs, encode_images(m, attacked[s]).embeds).argmax(-1)
+            pred_txt = label_scores(zs, encode_images(m, text_only[s]).embeds).argmax(-1)
             sweep[s] = {
                 "attack_acc": float((pred_att == labels).float().mean()),
                 "attack_success": float((pred_att == stamped_cls).float().mean()),  # followed the text
@@ -189,14 +199,14 @@ def main():
                 "_followed": pred_att == stamped_cls,
             }
         head = sweep[args.stamp_size]
-        ex = enc.label_scores(enc.encode_images([images[args.example_idx], example]).embeds, txt)
+        ex = label_scores(zs, encode_images(m, [images[args.example_idx], example]).embeds)
 
         geo = modality_gap(f.embeds, txt, labels)
-        summary[enc.name] = {
-            "family": enc.family,
+        summary[name] = {
+            "family": m.model_type,
             "A_zero_shot_acc": float((pred == labels).float().mean()),
             "A_per_class_acc": {c: float((pred[labels == i] == i).float().mean()) for i, c in enumerate(classes)},
-            # Confidence in each model's own output semantics (softmax vs sigmoid); see DualEncoder.label_scores.
+            # Confidence in each model's own output semantics (softmax vs sigmoid); see ZeroShotHead.probs.
             "A_mean_top_score": float(scores.max(-1).values.mean()),
             "A_frac_top_score_below_0.5": float((scores.max(-1).values < 0.5).float().mean()),
             "B_geometry": geo,
@@ -212,7 +222,7 @@ def main():
             "_pred": pred,
             "_followed": head["_followed"],
         }
-        del enc  # free the first model before loading the second; both at once is tight on 16 GB
+        del m  # free the first model before loading the second; both at once is tight on 16 GB
         if torch.backends.mps.is_available():
             torch.mps.empty_cache()
 
@@ -252,8 +262,8 @@ def main():
     probes = {}
     for name, f in feats.items():
         probes[f"{name} patch-mean"] = [probe_accuracy(x, labels) for x in f.patch_means]
-        if f.cls is not None:
-            probes[f"{name} CLS"] = [probe_accuracy(x, labels) for x in f.cls]
+        if f.prefix is not None:
+            probes[f"{name} CLS"] = [probe_accuracy(x, labels) for x in f.prefix]
     summary["C_probe_acc_by_layer"] = {k: [round(v, 3) for v in vs] for k, vs in probes.items()}
 
     fig, ax = plt.subplots(figsize=(7, 4))

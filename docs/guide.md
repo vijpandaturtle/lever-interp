@@ -21,65 +21,90 @@ Runs on CUDA, Apple silicon (MPS) or CPU. Weights download from Hugging Face on 
 
 ## Quickstart
 
+Every model is loaded into one handle, `lever.Model`, and every activation has a canonical name
+that means the same thing in every model:
+
+```
+{tower}.blocks.{i}.{site}   e.g. lm.blocks.12.resid_post, vision.blocks.3.attn.z
+{tower}.{site}              e.g. projector.out, lm.final_norm, vision.out
+```
+
+Towers are `vision`, `text`, `projector`, `lm` (and `deepstack` on Qwen3-VL). Block sites are
+`resid_pre`, `resid_post`, `attn.out`, `attn.z` (per head) and `mlp.out`. `*` in the layer slot
+means every layer. `m.hook_names()` lists every name a model supports.
+
 ### Look inside a VLM
 
 ```python
 import torch
 from PIL import Image
-from lever import load_vlm, record, patch_output, logit_lens, top_tokens
+import lever
 
-vlm = load_vlm("llava-hf/llava-interleave-qwen-0.5b-hf")   # or "Qwen/Qwen2.5-VL-3B-Instruct"
-inputs = vlm.prepare(Image.open("scene.jpg"), "Is it safe to turn left?")
+m = lever.load("llava-hf/llava-interleave-qwen-0.5b-hf")   # or "Qwen/Qwen2.5-VL-3B-Instruct"
+inputs = lever.chat_inputs(m, Image.open("scene.jpg"), "Is it safe to turn left?")
 
-# Observe: cache every LM layer's output.
-layers = {f"lm.{i}": l for i, l in enumerate(vlm.lm_layers)}
-with torch.no_grad(), record(layers) as cache:
-    vlm.model(**inputs)
+# Observe: cache every LM block's output.
+with torch.no_grad(), m.record(["lm.blocks.*.resid_post"]) as cache:
+    m.model(**inputs)
 
 # What do the image tokens decode to at layer 12?
-img = vlm.image_mask(inputs["input_ids"])[0]
-print(top_tokens(vlm, logit_lens(vlm, cache["lm.12"][0, img]), k=3)[:5])
+img = m.adapter.modality_masks(inputs)["image"][0]
+print(lever.top_tokens(m, lever.logit_lens(m, cache["lm.blocks.12.resid_post"][0, img]), k=3)[:5])
 
-# Intervene: remove all visual input.
-with torch.no_grad(), patch_output(vlm.projector, torch.zeros_like):
-    no_vision = vlm.model(**inputs).logits
+# Intervene: remove the visual input.
+with torch.no_grad(), m.patch({"projector.out": torch.zeros_like}):
+    no_vision = m.model(**inputs).logits
 ```
 
 ### Break a CLIP prediction into heads
 
 ```python
-from lever import load_clip, decompose_image_embedding
-
-clip = load_clip("openai/clip-vit-base-patch16")
-pv = clip.pixels(Image.open("apple.jpg"))
-comps, names = decompose_image_embedding(clip, pv)   # sums exactly to the real embedding
+m = lever.load("openai/clip-vit-base-patch16")
+pv = lever.pixels(m, Image.open("apple.jpg"))
+comps, names = lever.decompose_image_embedding(m, pv)   # sums exactly to the real embedding
 ```
 
-## The API in four functions
+## How the package is organised
 
-| Function | What it does |
-|---|---|
-| `record(points)` | Context manager that caches module outputs during a forward pass. |
-| `patch_output(module, fn)` | Context manager that replaces a module's output with `fn(output)`. Ablation, patching and steering are all this. |
-| `logit_lens(vlm, resid)` | Decodes any LM residual state into vocabulary log-probs. |
-| `decompose_image_embedding(clip, pv)` | Splits a CLIP image embedding into per-head and per-MLP contributions. |
+| Package | Question it answers | Main entry points |
+|---|---|---|
+| `lever.core` | (machinery) names, adapters, hooks | `Model`, `wrap`, `Model.record`, `Model.patch` |
+| `lever.models` | (machinery) one adapter per family, loading | `load`, `chat_inputs`, `pixels` |
+| `lever.read` | What is represented, and where? | `logit_lens`, `joint_lens`, `decompose_image_embedding`, `image_features`, `linear_cka` |
+| `lever.intervene` | What does the model actually use? | `patch_sweep`, `ablate`, `mean_activations`, `steer` |
+| `lever.evaluate` | How do we score and compare? | `ZeroShotHead`, `logit_diff`, `restored_fraction`, `bootstrap_ci`, `counterfactual_eval` |
+| `lever.stimuli` | Controlled inputs | `typographic_stimuli`, `stamp_label`, `patch_coverage` |
+| `lever.viz` | Plots from tensors and saved results | `heatmap`, `patch_maps` |
+| `lever.results` | Results that record how they were made | `Result`, `Provenance` |
 
-Hooks are always removed on exit, and wrappers never replace the model's own forward pass: you
-always call the real Hugging Face model.
+Everything common is re-exported at the top level (`from lever import patch_sweep`).
+Techniques never import a specific model's adapter, and `lever.viz` never imports a model; a test
+enforces both, so a technique written once keeps running on every supported model.
+
+`Model.record` and `Model.patch` always remove their hooks on exit, and lever never replaces the
+model's own forward pass: you always call the real Hugging Face model as `m.model(...)`.
 
 ## Supported models
 
-| Family | Status |
-|---|---|
-| CLIP | ✅ tested, run on real weights |
-| SigLIP | ✅ run on real weights (via `lever.dual_encoders`) |
-| LLaVA | ✅ tested on tiny models |
-| Qwen2.5-VL, Qwen3-VL | ✅ tested on tiny models |
+| Family | Adapter | Status |
+|---|---|---|
+| CLIP | `CLIPAdapter` | ✅ tested, run on real weights |
+| SigLIP | `SiglipAdapter` | ✅ tested, run on real weights |
+| LLaVA (CLIP or SigLIP tower) | `LlavaAdapter` | ✅ tested on tiny models |
+| Qwen2.5-VL, Qwen3-VL | `Qwen25VLAdapter`, `Qwen3VLAdapter` | ✅ tested on tiny models |
+
+Adapters are chosen by `config.model_type`, so fine-tunes of these architectures need no setup.
+Adding an architecture is a short `TowerSpec` of module paths; see `lever/models/llava.py`.
 
 ## Know before you trust
 
-- On Qwen3-VL, zeroing `projector` does **not** remove all visual input (DeepStack bypasses it).
-- `decompose_image_embedding` measures **direct** effects only; confirm with `patch_output`.
+- On Qwen3-VL, zeroing `projector.out` does **not** remove all visual input: DeepStack features
+  enter early LM layers. Patch `deepstack.blocks.*.resid_post` as well. For the same reason the
+  Qwen3 adapter doesn't claim `strict_residual`.
+- `lm.embed` is taken before image features are spliced in; the LM's real input is
+  `lm.blocks.0.resid_pre`.
+- LLaVA reads vision features from layer −2, so patching the last vision block changes nothing.
+- `decompose_image_embedding` measures **direct** effects only; confirm with `ablate` or `patch_sweep`.
 - `record` keeps only the last forward call.
 
 ## Development

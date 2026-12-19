@@ -15,20 +15,23 @@ where mistakes are safety-critical. Insights and tools carry forward from one st
 
 ```
 src/lever/
-  clip.py        CLIP wrapper: residual lens into joint space, exact per-head/MLP decomposition
-  dual_encoders.py  CLIP + SigLIP behind one interface (for cross-encoder comparisons)
-  similarity.py  linear CKA (model diffing)
-  images.py      synthetic stimuli (text stamping)
-  models.py      LLaVA + Qwen-VL behind one VLM interface (vit.{i}, projector, lm.{i}, final_norm)
-  hooks.py       record activations / patch module outputs
-  lens.py        logit lens for the LM side
-  counterfactual.py  flip rates under paired input edits (CLIP and VLMs)
+  core/        model-agnostic machinery: canonical hook names, Adapter/TowerSpec, Model.record/patch
+  models/      one adapter per family (contrastive: CLIP/SigLIP, llava, qwen_vl) + lever.load
+  read/        what is represented: logit/joint lens, CLIP direct-effect decomposition, features, CKA
+  intervene/   what is used: activation patching sweeps, zero/mean ablation, steering
+  evaluate/    zero-shot readouts, counterfactual flip rates, metrics and bootstrap CIs
+  stimuli.py   typographic minimal pairs and pixel-to-patch masks
+  viz.py       plots from tensors and saved Results
+  results.py   self-describing saved results with provenance
 experiments/
-  clip/          stage 1
-  vlm/           stages 2-3 (same scripts, different --model)
-notes/           roadmap + research log
-tests/           tiny random-weight CLIP / LLaVA / Qwen2.5-VL / Qwen3-VL, no downloads
+  clip/        stage 1
+  vlm/         stages 2-3 (same scripts, different --model)
+notes/         roadmap + research log
+tests/         tiny random-weight CLIP / SigLIP / LLaVA / Qwen2.5-VL / Qwen3-VL, no downloads
 ```
+
+Layering (enforced by `tests/test_layering.py`): `core` imports nothing else from lever, `models`
+only `core`, techniques never a specific model, `viz` only `results`.
 
 ## Setup
 

@@ -1,8 +1,7 @@
 """lever.core: canonical names resolve to the right modules, record/patch are faithful to the real
 forward pass, and capability/registry errors are loud.
 
-The adapter here is provisional (real adapters arrive with the step-2 port) and is passed to
-`Model` directly rather than registered, so it can't collide with the real one later.
+Runs on the real Qwen2.5-VL adapter (picked by `lever.wrap`) over a tiny random-weight model.
 """
 
 import pytest
@@ -10,29 +9,22 @@ import torch
 from conftest import _qwen25, qwen_inputs
 from torch import nn
 
+import lever
 from lever.core import Adapter, CapabilityError, Model, TowerSpec, adapter_for, register
 
 
-class _Qwen25(Adapter):
-    capabilities = frozenset({"per_head", "strict_residual"})
+class _Bare(Adapter):
+    """Paths only, no capabilities: for checking that missing capabilities fail loudly."""
 
     def towers(self):
-        cfg = self.model.config
-        return {
-            "vision": TowerSpec(blocks="model.visual.blocks", attn="attn", o_proj="attn.proj", mlp="mlp",
-                                n_heads=cfg.vision_config.num_heads),
-            "projector": TowerSpec(out="model.visual.merger"),
-            "lm": TowerSpec(blocks="model.language_model.layers", attn="self_attn", o_proj="self_attn.o_proj",
-                            mlp="mlp", n_heads=cfg.text_config.num_attention_heads,
-                            embed="model.language_model.embed_tokens", final_norm="model.language_model.norm"),
-        }
+        return {"lm": TowerSpec(blocks="model.language_model.layers")}
 
 
 @pytest.fixture
 def qwen():
     torch.manual_seed(0)
     hf = _qwen25().eval()
-    return Model(hf, _Qwen25(hf)), qwen_inputs(hf)
+    return lever.wrap(hf), qwen_inputs(hf)
 
 
 def test_resid_post_matches_hf_hidden_states(qwen):
@@ -97,11 +89,14 @@ def test_hook_names_and_errors(qwen):
         m.resolve("audio.out")
     with pytest.raises(KeyError):
         m.resolve("lm.blocks.0.nonexistent")
-    m.require("per_head")
+    m.require("per_head", "unembed")
+    bare = Model(m.model, _Bare(m.model))
     with pytest.raises(CapabilityError):
-        m.require("unembed")
+        bare.require("unembed")
     with pytest.raises(CapabilityError):
-        m.adapter.unembed(torch.zeros(1))
+        bare.adapter.unembed(torch.zeros(1))
+    with pytest.raises(KeyError):
+        bare.resolve("lm.blocks.0.attn.z")  # no attn path declared: the site doesn't exist
 
 
 def test_registry_selects_by_model_type():

@@ -1,10 +1,10 @@
-"""lever.counterfactual: an edit that changes nothing flips nothing, and flips are counted against
+"""lever.evaluate.counterfactual: an edit that changes nothing flips nothing, and flips are counted against
 the clean prediction for both VLMs and CLIP."""
 
 import pytest
 import torch
 
-from lever.counterfactual import counterfactual_eval, clip_scorer, vlm_scorer
+from lever.evaluate import ZeroShotHead, clip_scorer, counterfactual_eval, vlm_scorer
 
 
 def _fixed(logits):
@@ -29,23 +29,26 @@ def test_mismatched_lengths_fail():
 
 
 def test_vlm_unchanged_inputs_flip_nothing(tiny):
-    vlm, inputs = tiny
+    m, inputs = tiny
     other = dict(inputs, pixel_values=torch.randn_like(inputs["pixel_values"]))
-    r = counterfactual_eval(vlm_scorer(vlm, [5, 6, 7]), [inputs], {"same": [inputs], "other": [other]})
+    r = counterfactual_eval(vlm_scorer(m, [5, 6, 7]), [inputs], {"same": [inputs], "other": [other]})
     assert r.conditions["same"].flip_rate == 0.0
     assert r.conditions["same"].prob_drop.abs().max() < 1e-5
     assert r.clean_probs.shape == (1, 3)
     # The scorer reads the model's own answer-position logits at the candidate ids.
-    expected = vlm.model(**inputs).logits[0, -1, [5, 6, 7]].float().softmax(-1)
+    expected = m.model(**inputs).logits[0, -1, [5, 6, 7]].float().softmax(-1)
     torch.testing.assert_close(r.clean_probs[0], expected, atol=1e-5, rtol=1e-4)
 
 
-def test_clip_scorer_matches_label_probs(tiny_clip):
-    clip, pv = tiny_clip
+def test_clip_scorer_matches_zero_shot_probs(tiny_clip):
+    m, pv = tiny_clip
     labels = torch.nn.functional.normalize(torch.randn(3, 16), dim=-1)
-    score = clip_scorer(clip, labels)
+    head = ZeroShotHead(("a", "b", "c"), ("{}",), labels, scale=m.model.logit_scale.exp().item(), bias=0.0)
     images = [pv[:1], pv[1:]]
-    r = counterfactual_eval(score, images, {"same": images, "swapped": images[::-1]})
+    r = counterfactual_eval(clip_scorer(m, head), images, {"same": images, "swapped": images[::-1]})
     assert r.conditions["same"].flip_rate == 0.0
-    expected = (clip.logit_scale * clip.encode_image(pv[:1]) @ labels.T).softmax(-1)[0]
+    with torch.no_grad():
+        emb = m.model.get_image_features(pixel_values=pv[:1])
+    emb = getattr(emb, "pooler_output", emb)
+    expected = (head.scale * torch.nn.functional.normalize(emb, dim=-1) @ labels.T).softmax(-1)[0]
     torch.testing.assert_close(r.clean_probs[0], expected, atol=1e-5, rtol=1e-4)

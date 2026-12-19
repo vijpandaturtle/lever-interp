@@ -1,4 +1,6 @@
-"""Zero-shot class logits for contrastive dual encoders (CLIP, SigLIP), read through `lever.core`.
+"""Readouts: turn a model's activations into scores over a fixed set of answers.
+
+For contrastive dual encoders (CLIP, SigLIP): zero-shot class logits, read through `lever.core`.
 
 Why this exists: Phase 1's metric (experiments/clip/05_PREREG.md) is defined on raw class logits,
 scale * cos(image, class) + bias, and a patching sweep needs that logit from thousands of forward
@@ -39,7 +41,7 @@ DEFAULT_TEMPLATES = (
 def text_padding(model_type: str) -> dict:
     """Tokenizer padding each family was trained with. SigLIP pads to 64 tokens and pools at the last
     position, so dynamic padding would pool a different token; CLIP pools at EOS, so dynamic
-    padding is fine. The single definition of this rule, shared with `lever.dual_encoders`."""
+    padding is fine. The single definition of this rule."""
     return dict(padding="max_length", max_length=64) if model_type == "siglip" else dict(padding=True)
 
 
@@ -65,6 +67,7 @@ class ZeroShotHead:
     text: torch.Tensor  # [n_classes, d] unit-norm: mean over templates, renormalized
     scale: float        # logit_scale.exp()
     bias: float         # logit_bias; 0.0 for CLIP, which has none
+    sigmoid: bool = False  # SigLIP: scores are independent sigmoids, not a softmax over classes
 
     @classmethod
     @torch.no_grad()
@@ -78,6 +81,7 @@ class ZeroShotHead:
             text=(embs / embs.norm(dim=-1, keepdim=True)).cpu(),
             scale=m.model.logit_scale.exp().item(),
             bias=bias.item() if bias is not None else 0.0,
+            sigmoid=m.model_type == "siglip",
         )
 
     def logits(self, image_embeds: torch.Tensor) -> torch.Tensor:
@@ -85,6 +89,13 @@ class ZeroShotHead:
         img = image_embeds.float().cpu()
         img = img / img.norm(dim=-1, keepdim=True)
         return img @ self.text.T * self.scale + self.bias
+
+    def probs(self, logits: torch.Tensor) -> torch.Tensor:
+        """Per-(image, class) probabilities *as the model was trained to produce them*: softmax over
+        classes for CLIP (rows sum to 1), an independent sigmoid per pair for SigLIP ("none of these"
+        is expressible). Argmax agrees either way; the distinction matters for confidence
+        comparisons, where using the wrong one misleads."""
+        return logits.sigmoid() if self.sigmoid else logits.softmax(-1)
 
     @torch.no_grad()
     def image_logits(self, m: Model, pixel_values: torch.Tensor) -> torch.Tensor:
@@ -96,47 +107,3 @@ class ZeroShotHead:
         with m.record(["vision.out"]) as cache:
             m.model.get_image_features(pixel_values=pixel_values.to(device))
         return self.logits(cache["vision.out"])
-
-
-def logit_diff(logits: torch.Tensor, target: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
-    """Per-row logit[target] - logit[reference], [b]. Phase 1's LD is target = attack class,
-    reference = true class: positive means the model prefers what's written over what's shown."""
-    rows = torch.arange(logits.shape[0])
-    return logits[rows, target] - logits[rows, reference]
-
-
-@dataclass(frozen=True)
-class Restored:
-    """Per-scene fraction of an effect that one patch restores, with too-small effects excluded."""
-
-    values: torch.Tensor    # [n] fraction restored; NaN where excluded
-    excluded: torch.Tensor  # [n] bool: |LD(source) - LD(base)| below min_gap
-    min_gap: float
-
-    @property
-    def mean(self) -> float:
-        return self.values.nanmean().item()
-
-    @property
-    def n_excluded(self) -> int:
-        return int(self.excluded.sum())
-
-
-def restored_fraction(ld_patched: torch.Tensor, ld_base: torch.Tensor, ld_source: torch.Tensor,
-                      min_gap: float = 1.0) -> Restored:
-    """How much of the source's effect a patch carries into the base run, per scene:
-
-        (LD(base with the patch from source) - LD(base)) / (LD(source) - LD(base))
-
-    `base` is the run being patched, `source` the run activations are taken from. For Phase 1's
-    primary pair, base = blank label and source = attack: 1.0 means the patched activation alone
-    reproduces the attack's whole effect, 0.0 means it carries none of it.
-
-    Scenes where the effect itself is smaller than `min_gap` logits (05_PREREG.md uses 1) are
-    excluded rather than averaged, because a near-zero denominator makes the ratio meaningless;
-    the count is kept so it can be reported.
-    """
-    gap = ld_source - ld_base
-    excluded = gap.abs() < min_gap
-    values = (ld_patched - ld_base) / gap
-    return Restored(values.masked_fill(excluded, float("nan")), excluded, min_gap)
