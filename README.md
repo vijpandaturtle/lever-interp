@@ -17,8 +17,9 @@ where mistakes are safety-critical. Insights and tools carry forward from one st
 src/lever/
   core/        model-agnostic machinery: canonical hook names, Adapter/TowerSpec, Model.record/patch
   models/      one adapter per family (contrastive: CLIP/SigLIP, llava, qwen_vl) + lever.load
-  read/        what is represented: logit/joint lens, CLIP direct-effect decomposition, features, CKA
-  intervene/   what is used: activation patching sweeps, zero/mean ablation, steering
+  read/        what is represented: logit/joint lens, CLIP direct-effect decomposition, features, CKA,
+               weight diffs and per-head weight circuits
+  intervene/   what is used: activation patching sweeps, zero/mean ablation, steering, weight edits
   evaluate/    zero-shot readouts, counterfactual flip rates, metrics and bootstrap CIs
   stimuli.py   typographic minimal pairs and pixel-to-patch masks
   viz.py       plots from tensors and saved Results

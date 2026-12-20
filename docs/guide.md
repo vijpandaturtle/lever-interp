@@ -64,14 +64,33 @@ pv = lever.pixels(m, Image.open("apple.jpg"))
 comps, names = lever.decompose_image_embedding(m, pv)   # sums exactly to the real embedding
 ```
 
+### Diff a fine-tune against its base
+
+```python
+base, tuned = lever.load("Qwen/Qwen2.5-VL-3B-Instruct"), lever.load("your-org/driving-qwen-vl")
+wd = lever.weight_diff(base, tuned)
+for c in wd.ranked(k=10):                  # components, by change relative to their size
+    print(c.name, round(c.relative, 4))
+for h in wd.ranked(heads=True, k=10):      # individual attention heads
+    print(h.name, h.per_matrix)
+
+# Which changed components carry the behaviour? Move only those toward the fine-tune.
+with lever.blend(base, tuned, alpha=1.0, components=["lm.blocks.*.mlp"]):
+    logits = base.model(**inputs).logits   # weights are restored on exit
+```
+
+Per-head weights for circuit analysis: `m.head_weights("vision", 9)` gives `W_Q`, `W_K`, `W_V`
+`[heads, d_model, d_head]` and `W_O` `[heads, d_head, d_model]`, with `.ov(h)` and `.qk(h)`.
+Fused qkv (Qwen's ViT) and grouped-query attention (Qwen/Llama LMs) are handled by the adapters.
+
 ## How the package is organised
 
 | Package | Question it answers | Main entry points |
 |---|---|---|
 | `lever.core` | (machinery) names, adapters, hooks | `Model`, `wrap`, `Model.record`, `Model.patch` |
 | `lever.models` | (machinery) one adapter per family, loading | `load`, `chat_inputs`, `pixels` |
-| `lever.read` | What is represented, and where? | `logit_lens`, `joint_lens`, `decompose_image_embedding`, `image_features`, `linear_cka` |
-| `lever.intervene` | What does the model actually use? | `patch_sweep`, `ablate`, `mean_activations`, `steer` |
+| `lever.read` | What is represented, and where? | `logit_lens`, `joint_lens`, `decompose_image_embedding`, `image_features`, `linear_cka`, `weight_diff`, `delta_spectrum` |
+| `lever.intervene` | What does the model actually use? | `patch_sweep`, `ablate`, `mean_activations`, `steer`, `blend`, `task_vector`, `edit_parameters` |
 | `lever.evaluate` | How do we score and compare? | `ZeroShotHead`, `logit_diff`, `restored_fraction`, `bootstrap_ci`, `counterfactual_eval` |
 | `lever.stimuli` | Controlled inputs | `typographic_stimuli`, `stamp_label`, `patch_coverage` |
 | `lever.viz` | Plots from tensors and saved results | `heatmap`, `patch_maps` |
@@ -106,6 +125,9 @@ Adding an architecture is a short `TowerSpec` of module paths; see `lever/models
 - LLaVA reads vision features from layer −2, so patching the last vision block changes nothing.
 - `decompose_image_embedding` measures **direct** effects only; confirm with `ablate` or `patch_sweep`.
 - `record` keeps only the last forward call.
+- Weight-diff norms are a search prior, not a causal claim: confirm with `blend` or patching. Under
+  grouped-query attention a shared k/v head's change appears in every query head that reads it.
+- `HeadWeights.qk` ignores RoPE (and Qwen3's q/k norms), so it's exact only in CLIP and SigLIP.
 
 ## Development
 

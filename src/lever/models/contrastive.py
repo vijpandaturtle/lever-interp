@@ -34,13 +34,14 @@ def _blocks(prefix: str, n_heads: int, **sites) -> TowerSpec:
     # Both families use the same layer layout: x + self_attn(ln1(x)), then x + mlp(ln2(x)), with the
     # heads concatenated into one out_proj, so "attn.z" (out_proj's input) is valid in every block.
     return TowerSpec(blocks=f"{prefix}.encoder.layers", attn="self_attn", o_proj="self_attn.out_proj",
-                     mlp="mlp", n_heads=n_heads, **sites)
+                     mlp="mlp", n_heads=n_heads, q_proj="self_attn.q_proj", k_proj="self_attn.k_proj",
+                     v_proj="self_attn.v_proj", **sites)
 
 
 @register
 class CLIPAdapter(Adapter):
     model_types = ("clip",)
-    capabilities = frozenset({"per_head", "strict_residual"})
+    capabilities = frozenset({"per_head", "strict_residual", "head_weights"})
 
     def towers(self) -> dict[str, TowerSpec]:
         cfg = self.model.config
@@ -57,7 +58,7 @@ class CLIPAdapter(Adapter):
 @register
 class SiglipAdapter(Adapter):
     model_types = ("siglip",)
-    capabilities = frozenset({"per_head", "strict_residual"})
+    capabilities = frozenset({"per_head", "strict_residual", "head_weights"})
 
     def towers(self) -> dict[str, TowerSpec]:
         cfg = self.model.config

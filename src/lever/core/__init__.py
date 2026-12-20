@@ -10,6 +10,7 @@ from lever.core.model import (
     Adapter,
     Capability,
     CapabilityError,
+    HeadWeights,
     HookPoint,
     Model,
     Site,
@@ -20,6 +21,6 @@ from lever.core.model import (
 )
 
 __all__ = [
-    "Model", "wrap", "Adapter", "TowerSpec", "Site", "HookPoint", "Capability", "CapabilityError",
+    "Model", "wrap", "Adapter", "TowerSpec", "Site", "HookPoint", "HeadWeights", "Capability", "CapabilityError",
     "register", "adapter_for", "BLOCK_SITES", "TOWER_SITES", "record", "patch_output",
 ]

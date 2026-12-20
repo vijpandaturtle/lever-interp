@@ -13,6 +13,8 @@ Caveats:
   - Qwen3-VL: zeroing `projector.out` does not remove all visual input; DeepStack features still
     enter early LM layers. Patch `deepstack.blocks.*.resid_post` too. For the same reason the
     Qwen3 adapter leaves out "strict_residual": block i's output is not block i+1's input.
+  - Qwen3's LM applies RMSNorm to q and k per head (q_norm/k_norm), so `HeadWeights.qk` is only
+    an approximation of its attention scores there, on top of the usual RoPE caveat.
   - The `deepstack` tower reuses the block-site vocabulary for a list of mergers; only
     resid_pre (merger input) and resid_post (merger output) exist there.
 """
@@ -32,7 +34,7 @@ class _QwenVL(DecoderVLMAdapter):
         vc = self.model.config.vision_config
         return {
             "vision": TowerSpec(blocks="model.visual.blocks", attn="attn", o_proj="attn.proj", mlp="mlp",
-                                n_heads=vc.num_heads, embed="model.visual.patch_embed"),
+                                n_heads=vc.num_heads, qkv="attn.qkv", embed="model.visual.patch_embed"),
             "projector": TowerSpec(out="model.visual.merger"),
             "lm": self.lm_tower(),
         }

@@ -37,7 +37,8 @@ class LlavaAdapter(DecoderVLMAdapter):
         is_clip = vc.model_type.startswith("clip")
         return {
             "vision": TowerSpec(blocks=f"{root}.encoder.layers", attn="self_attn", o_proj="self_attn.out_proj",
-                                mlp="mlp", n_heads=vc.num_attention_heads,
+                                mlp="mlp", n_heads=vc.num_attention_heads, q_proj="self_attn.q_proj",
+                                k_proj="self_attn.k_proj", v_proj="self_attn.v_proj",
                                 embed=f"{root}.pre_layrnorm" if is_clip else f"{root}.embeddings",
                                 n_prefix=1 if is_clip else 0),
             "projector": TowerSpec(out="model.multi_modal_projector"),

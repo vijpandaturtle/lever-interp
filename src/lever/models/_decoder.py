@@ -21,11 +21,14 @@ from lever.core import Adapter, TowerSpec
 
 
 class DecoderVLMAdapter(Adapter):
-    capabilities = frozenset({"per_head", "strict_residual", "unembed", "modality_positions"})
+    capabilities = frozenset({"per_head", "strict_residual", "unembed", "modality_positions", "head_weights"})
 
     def lm_tower(self) -> TowerSpec:
+        tc = self.model.config.text_config
         return TowerSpec(blocks="model.language_model.layers", attn="self_attn", o_proj="self_attn.o_proj",
-                         mlp="mlp", n_heads=self.model.config.text_config.num_attention_heads,
+                         mlp="mlp", n_heads=tc.num_attention_heads,
+                         q_proj="self_attn.q_proj", k_proj="self_attn.k_proj", v_proj="self_attn.v_proj",
+                         n_kv_heads=getattr(tc, "num_key_value_heads", None) or tc.num_attention_heads,
                          embed="model.language_model.embed_tokens", final_norm="model.language_model.norm")
 
     def unembed(self, resid: torch.Tensor) -> torch.Tensor:

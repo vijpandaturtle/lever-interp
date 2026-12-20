@@ -35,6 +35,8 @@ Start with `llava-interleave-qwen-0.5b` locally, then confirm on `llava-1.5-7b` 
 ## Stage 4: driving model
 - [ ] Pick the target checkpoint + eval data (DriveLM / NAVSIM / nuScenes QA or trajectories)
 - [ ] Diff base vs fine-tune: which components changed most (weights + activations)?
+      Weight side ready: `lever.weight_diff` (per component and per head), `delta_spectrum`, and
+      `lever.blend` / `task_vector` to move single components between base and fine-tune
 - [ ] Circuit for one decision, e.g. "stop for red light": patch clean ↔ counterfactual frames
 - [ ] Safety failures: typographic/sticker attacks on signs, hallucinated or missed agents,
       text prompt overriding the scene; look for activation-level detectors

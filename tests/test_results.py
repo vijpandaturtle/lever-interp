@@ -24,7 +24,7 @@ def test_provenance_reads_live_objects(qwen):
     p = Provenance.capture(m, ["lm.blocks.*.resid_post"], processor=proc, seed=0)
     assert p.model_type == "qwen2_5_vl" and p.adapter == "Qwen25VLAdapter"
     assert p.revision is None  # config-built model: no hub revision, and none invented
-    assert p.dtype == "float32" and p.capabilities == ["modality_positions", "per_head", "strict_residual", "unembed"]
+    assert p.dtype == "float32" and p.capabilities == ["head_weights", "modality_positions", "per_head", "strict_residual", "unembed"]
     assert p.preprocessing["image_mean"] == [0.5, 0.5, 0.5]
     assert "torch" in p.versions
     json.dumps(p.preprocessing)  # whatever the processor held is now JSON-safe
