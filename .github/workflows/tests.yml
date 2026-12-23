@@ -1,0 +1,18 @@
+# Run the test suite on every push and pull request. The tests use tiny random-weight models, so
+# they need no Hugging Face downloads and no GPU.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest -q

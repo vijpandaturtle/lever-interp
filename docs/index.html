@@ -218,12 +218,12 @@
       <div class="uc">
         <div class="uc-head"><h3>Record and patch any activation</h3><span class="pill runnable">Works today</span></div>
         <p>Cache or replace any named activation during a normal forward pass. Ablation, activation patching and steering are all one operation. Hooks always come off, even if an experiment crashes.</p>
-        <div class="how">m.record([...]) · m.patch({...})</div>
+        <div class="how">m.record([...]) · m.patch({...}) · ablate · steer</div>
       </div>
       <div class="uc">
         <div class="uc-head"><h3>Readouts at any layer</h3><span class="pill runnable">Works today</span></div>
         <p>A logit lens for the language model, a lens into CLIP's image–text space, and an exact split of CLIP's image embedding into per-head and per-MLP contributions.</p>
-        <div class="how">logit_lens · CLIP.lens · decompose_image_embedding</div>
+        <div class="how">logit_lens · joint_lens · decompose_image_embedding</div>
       </div>
       <div class="uc">
         <div class="uc-head"><h3>Typographic stimuli</h3><span class="pill runnable">Works today</span></div>
@@ -235,15 +235,15 @@
         <p>Every saved result carries the model, revision, hook names, preprocessing, seed and package versions, captured at run time. Tensors are stored as safetensors, so loading can't run code.</p>
         <div class="how">Result · Provenance</div>
       </div>
-      <div class="uc partial">
-        <div class="uc-head"><h3>One interface for every model</h3><span class="pill partial">Partly built</span></div>
-        <p>CLIP and SigLIP already use the shared names, checked against Hugging Face's outputs.</p>
-        <p class="gap">LLaVA and Qwen-VL still go through the older <code>load_vlm</code> interface until their adapters land.</p>
+      <div class="uc">
+        <div class="uc-head"><h3>One interface for every model</h3><span class="pill runnable">Works today</span></div>
+        <p>CLIP, SigLIP, LLaVA, Qwen2.5-VL and Qwen3-VL all use the shared names, checked against Hugging Face's own outputs, so a technique written once runs on all of them.</p>
+        <div class="how">lever.load · lever.wrap</div>
       </div>
-      <div class="uc planned">
-        <div class="uc-head"><h3>Patching sweeps and circuits</h3><span class="pill planned">Planned</span></div>
-        <p>Layer × position and head-level activation patching, mean and resample ablation, an SAE loader, then attribution patching, path patching and a circuit tester.</p>
-        <p class="gap">Built in the order the research plan needs them.</p>
+      <div class="uc partial">
+        <div class="uc-head"><h3>Patching sweeps and circuits</h3><span class="pill partial">Partly built</span></div>
+        <p>Layer × position activation patching, zero and mean ablation (per head and per position) and steering work today.</p>
+        <p class="gap">Next: resample ablation, an SAE loader, then attribution patching, path patching and a circuit tester.</p>
       </div>
     </div>
   </div>
@@ -291,15 +291,15 @@ with torch.no_grad(), m.patch({"vision.blocks.9.attn.z": drop_head_3}):
         <div class="emoji">🦙</div>
         <h3>LLaVA</h3>
         <div class="role">Encoder + projector + LM</div>
-        <p>The simplest vision-language bridge. Recording, patching and the logit lens work now through <code>load_vlm</code>. Phase 2 traces how text inside an image overrides the user's question.</p>
-        <div class="stack">load_vlm · adapter next</div>
+        <p>The simplest vision-language bridge, with a CLIP or SigLIP tower, under the same names as the encoders. Phase 2 traces how text inside an image overrides the user's question.</p>
+        <div class="stack">lever.load · adapter ready</div>
       </div>
       <div class="agent-card">
         <div class="emoji">🚗</div>
         <h3>Qwen-VL</h3>
         <div class="role">Native resolution</div>
-        <p>Qwen2.5-VL and Qwen3-VL, tested on tiny models, with token merging and native-resolution images handled. They lead on to driving VLMs, where mistakes happen in the physical world.</p>
-        <div class="stack">load_vlm · adapter planned</div>
+        <p>Qwen2.5-VL and Qwen3-VL, tested on tiny models, with token merging, native resolution and Qwen3's DeepStack handled. They lead on to driving VLMs, where mistakes happen in the physical world.</p>
+        <div class="stack">lever.load · adapters ready</div>
       </div>
     </div>
   </div>

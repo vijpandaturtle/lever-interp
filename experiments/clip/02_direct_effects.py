@@ -18,7 +18,8 @@ import matplotlib.pyplot as plt
 import torch
 from PIL import Image
 
-from lever import decompose_image_embedding, label_probs, load_clip
+import lever
+from lever.evaluate import ZeroShotHead
 
 
 def main():
@@ -32,27 +33,28 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    clip = load_clip(args.model)
-    pv = clip.pixels(Image.open(args.image).convert("RGB"))
-    text = clip.encode_text(args.labels)
-    comps, names = decompose_image_embedding(clip, pv)
-    comps = comps[0]  # [n_comp, d]
+    m = lever.load(args.model)
+    pv = lever.pixels(m, Image.open(args.image).convert("RGB"))
+    head = ZeroShotHead.build(m, m.processor.tokenizer, args.labels, templates=("{}",))
+    text = head.text
+    comps, names = lever.decompose_image_embedding(m, pv)
+    comps = comps[0].float().cpu()  # [n_comp, d]
     emb = comps.sum(0)
     norm = emb.norm()
 
-    probs = label_probs(clip, (emb / norm)[None], text)[0]
+    probs = head.probs(head.logits(emb[None]))[0]
     a, b = probs.topk(2).indices.tolist()
     print(f"top: {args.labels[a]!r} ({probs[a]:.2f})  runner-up: {args.labels[b]!r} ({probs[b]:.2f})")
 
     # Direct contribution of each component to logit(a) - logit(b).
-    contrib = (clip.logit_scale * comps @ (text[a] - text[b]) / norm).cpu()
+    contrib = head.scale * comps @ (text[a] - text[b]) / norm
     order = contrib.abs().argsort(descending=True)
     print(f"\ntop {args.k} components for {args.labels[a]!r} vs {args.labels[b]!r}  (sum={contrib.sum():.2f})")
     for i in order[: args.k].tolist():
         print(f"  {names[i]:>14}: {contrib[i]:+.3f}")
 
     # Layer x head heatmap + MLP column.
-    L, H = clip.n_layers, clip.n_heads
+    L, H = m.n_layers("vision"), m.tower("vision").n_heads
     grid = torch.zeros(L, H + 1)
     for i, n in enumerate(names):
         if ".H" in n:
@@ -72,10 +74,10 @@ def main():
 
     # Causal check on the direct path: drop the top-k positive contributors.
     pos = [i for i in order.tolist() if contrib[i] > 0][: args.k]
-    keep = torch.ones(len(names), dtype=torch.bool, device=comps.device)
+    keep = torch.ones(len(names), dtype=torch.bool)
     keep[pos] = False
     ablated = comps[keep].sum(0)
-    probs2 = label_probs(clip, (ablated / ablated.norm())[None], text)[0]
+    probs2 = head.probs(head.logits(ablated[None]))[0]
     print(f"\nafter removing top {len(pos)} positive components' direct effect:")
     print("  " + ", ".join(f"{l!r}={p:.2f}" for l, p in zip(args.labels, probs2.tolist())))
     print(f"wrote {out}/")

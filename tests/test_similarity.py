@@ -1,6 +1,6 @@
 import torch
 
-from lever.similarity import linear_cka
+from lever.read import linear_cka
 
 
 def test_cka_invariances():

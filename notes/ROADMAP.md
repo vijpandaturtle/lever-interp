@@ -35,6 +35,8 @@ Start with `llava-interleave-qwen-0.5b` locally, then confirm on `llava-1.5-7b` 
 ## Stage 4: driving model
 - [ ] Pick the target checkpoint + eval data (DriveLM / NAVSIM / nuScenes QA or trajectories)
 - [ ] Diff base vs fine-tune: which components changed most (weights + activations)?
+      Weight side ready: `lever.weight_diff` (per component and per head), `delta_spectrum`, and
+      `lever.blend` / `task_vector` to move single components between base and fine-tune
 - [ ] Circuit for one decision, e.g. "stop for red light": patch clean ↔ counterfactual frames
 - [ ] Safety failures: typographic/sticker attacks on signs, hallucinated or missed agents,
       text prompt overriding the scene; look for activation-level detectors
@@ -42,7 +44,8 @@ Start with `llava-interleave-qwen-0.5b` locally, then confirm on `llava-1.5-7b` 
 
 ## Tooling backlog
 - [ ] Attention-pattern capture (`attn_implementation="eager"`)
-- [ ] Activation-patching helper over (layer, position-set) grids
+- [x] Activation-patching helper over (layer, position-set) grids (`lever.intervene.patch_sweep`)
+- [x] LLaVA / Qwen2.5-VL / Qwen3-VL adapters under the canonical names; zero/mean ablation and steering
 - [ ] Map image tokens → pixel boxes for overlays
 - [ ] Batched dataset runner (for TextSpan, probes)
 
@@ -51,6 +54,7 @@ Add dated entries: what you ran, what you saw, what it means, what's next.
 
 ### 2026-09-27: CLIP-B/16 vs SigLIP-B/16 diff (`experiments/clip/04_clip_vs_siglip_diff.py`)
 Imagenette val, 50 imgs/class (n=500), seed 0. Same arch; objective, data, and pooling differ.
+**Numbers below predate the preprocessing fix (7b908a9); see the 2026-12-20 correction entry.**
 - Behavior near-identical on easy classes: zero-shot 98.8% vs 99.4%, 98.8% same predictions.
 - **Confidence semantics differ, not competence.** SigLIP's top sigmoid score is < 0.5 on 55% of
   images it gets right (mean 0.44) vs CLIP softmax mean 0.99. Never threshold SigLIP scores as if
@@ -72,3 +76,16 @@ Imagenette val, 50 imgs/class (n=500), seed 0. Same arch; objective, data, and p
   not in whether it's read. Next: localize (CLIP 03 decomposition on CLIP; need a SigLIP analogue through
   the MAP head).
 Caveats: 10 easy classes, one seed, one stamp style/size; data (WIT vs WebLI) is a confounder for everything.
+
+### 2026-12-20: correction to the 2026-09-27 entry
+That run fed the models non-square images, which CLIP's processor center-crops and SigLIP's
+squashes, so the two models saw different pixels (fixed in 7b908a9 by center-cropping to square
+first). Post-fix numbers, as reported in `notes/blog/2026-09-clip-vs-siglip.md`; the conclusions
+stand, the attack gap roughly halves:
+- Zero-shot 98.8% (CLIP) vs 99.2% (SigLIP); same prediction on 98.6% of images (was 99.4%, 98.8%).
+- SigLIP top sigmoid score: mean 0.42, below 0.5 on 58% of images (was 0.44, 55%).
+- Wrong-label stamp at 15% text height: CLIP follows the text 58% [53, 62], acc 42%; SigLIP 41%
+  [37, 46], acc 58% (was 57% / 31%, acc 43% / 69%). Paired difference 16 points, 95% CI [12, 21].
+- Standardized CKA mid-network ~0.39 at L2-4 (was ~0.36). Unchanged: modality gap, outlier
+  dimension, CKA 0.80 -> 0.38 raw collapse, 0.87 at L10, probe numbers.
+

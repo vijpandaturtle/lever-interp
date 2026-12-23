@@ -28,8 +28,8 @@ from typing import Any
 
 import torch
 
-from lever.clip import CLIP, label_probs
-from lever.models import VLM
+from lever.core import Model
+from lever.evaluate.readouts import ZeroShotHead
 
 Scorer = Callable[[Any], torch.Tensor]
 
@@ -95,23 +95,22 @@ def counterfactual_eval(score: Scorer, clean: Sequence, conditions: Mapping[str,
     return CounterfactualEval(pred, base, out)
 
 
-def vlm_scorer(vlm: VLM, candidate_ids: Sequence[int]) -> Scorer:
-    """Score prepared VLM inputs (e.g. from `vlm.prepare`) by the answer position's logits at
-    `candidate_ids`."""
+def vlm_scorer(m: Model, candidate_ids: Sequence[int]) -> Scorer:
+    """Score prepared VLM inputs (e.g. from `lever.chat_inputs`) by the answer position's logits at
+    `candidate_ids`. Runs the real model, so any patch active on `m` affects the score."""
     ids = torch.tensor(list(candidate_ids))
 
     def score(inputs: dict) -> torch.Tensor:
-        return vlm.model(**inputs).logits[0, -1].float().cpu()[ids]
+        return m.model(**inputs).logits[0, -1].float().cpu()[ids]
 
     return score
 
 
-def clip_scorer(clip: CLIP, labels: Sequence[str] | torch.Tensor) -> Scorer:
-    """Score preprocessed images (`clip.pixels(image)`) against candidate labels, as text or as
-    precomputed unit-norm text embeddings."""
-    text = labels if isinstance(labels, torch.Tensor) else clip.encode_text(list(labels))
+def clip_scorer(m: Model, head: ZeroShotHead) -> Scorer:
+    """Score one preprocessed image ([1, 3, H, W], e.g. `lever.pixels(m, image)`) by a dual
+    encoder's raw zero-shot class logits. Works for CLIP and SigLIP alike."""
 
     def score(pixel_values: torch.Tensor) -> torch.Tensor:
-        return label_probs(clip, clip.encode_image(pixel_values), text)[0].float().cpu().log()
+        return head.image_logits(m, pixel_values)[0]
 
     return score

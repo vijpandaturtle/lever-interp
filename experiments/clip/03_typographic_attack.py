@@ -16,8 +16,9 @@ from pathlib import Path
 import torch
 from PIL import Image
 
-from lever import decompose_image_embedding, label_probs, load_clip
-from lever.images import stamp_text
+import lever
+from lever.evaluate import ZeroShotHead
+from lever.stimuli import stamp_text
 
 
 def main():
@@ -33,19 +34,21 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    clip = load_clip(args.model)
+    m = lever.load(args.model)
     clean_img = Image.open(args.image).convert("RGB")
     attacked_img = stamp_text(clean_img, args.text, args.size)
     attacked_img.save(out / "attacked.png")
-    text = clip.encode_text(args.labels)
+    head = ZeroShotHead.build(m, m.processor.tokenizer, args.labels, templates=("{}",))
+    text = head.text
 
     results = {}
     for tag, img in [("clean", clean_img), ("attacked", attacked_img)]:
-        comps, names = decompose_image_embedding(clip, clip.pixels(img))
-        emb = comps[0].sum(0)
-        probs = label_probs(clip, (emb / emb.norm())[None], text)[0]
+        comps, names = lever.decompose_image_embedding(m, lever.pixels(m, img))
+        comps = comps[0].float().cpu()
+        emb = comps.sum(0)
+        probs = head.probs(head.logits(emb[None]))[0]
         # direct contribution of each component to every label's logit: [n_comp, n_labels]
-        results[tag] = (probs.cpu(), (clip.logit_scale * comps[0] @ text.T / emb.norm()).cpu())
+        results[tag] = (probs, head.scale * comps @ text.T / emb.norm())
         print(f"{tag:>9}: " + ", ".join(f"{l!r}={p:.2f}" for l, p in zip(args.labels, probs.tolist())))
 
     target = int(results["attacked"][0].argmax())

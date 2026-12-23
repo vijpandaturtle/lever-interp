@@ -21,17 +21,18 @@ import matplotlib.pyplot as plt
 import torch
 from PIL import Image
 
-from lever import load_vlm, logit_lens, record, top_tokens
+import lever
+from lever.viz import patch_maps
 
 
-def concept_token_ids(vlm, word: str) -> int:
+def concept_token_ids(m, word: str) -> int:
     """Map a concept word to the single vocab id the lens is scored on.
 
     Leading space: BPE vocabularies encode mid-sentence words with it, and that's the variant a model
     would actually predict. Only the first sub-token is used, so multi-token words ("pedestrian"
     may split) are approximated. Check `top_tokens.json` before trusting a flat heatmap.
     """
-    return vlm.processor.tokenizer.encode(" " + word, add_special_tokens=False)[0]
+    return m.processor.tokenizer.encode(" " + word, add_special_tokens=False)[0]
 
 
 def main():
@@ -46,23 +47,23 @@ def main():
 
     out = Path(args.out or f"outputs/vlm_01_logit_lens/{args.model.split('/')[-1]}")
     out.mkdir(parents=True, exist_ok=True)
-    vlm = load_vlm(args.model)
-    inputs = vlm.prepare(Image.open(args.image).convert("RGB"), args.prompt)
+    m = lever.load(args.model)
+    inputs = lever.chat_inputs(m, Image.open(args.image).convert("RGB"), args.prompt)
+    n_layers = m.n_layers("lm")
 
-    layers = {f"lm.{i}": l for i, l in enumerate(vlm.lm_layers)}
-    with torch.no_grad(), record(layers) as cache:
-        vlm.model(**inputs)
+    with torch.no_grad(), m.record(["lm.blocks.*.resid_post"]) as cache:
+        m.model(**inputs)
 
-    mask = vlm.image_mask(inputs["input_ids"])[0]
-    gh, gw = vlm.image_grid(inputs)
-    concept_ids = {c: concept_token_ids(vlm, c) for c in args.concepts}
+    mask = m.adapter.modality_masks(inputs)["image"][0]
+    gh, gw = m.adapter.image_grid(inputs)
+    concept_ids = {c: concept_token_ids(m, c) for c in args.concepts}
 
     tops = {}
     concept_maps = {c: [] for c in args.concepts}  # [layer] -> [gh, gw]
-    for i in range(vlm.n_layers):
-        lp = logit_lens(vlm, cache[f"lm.{i}"][0, mask])  # [n_img, vocab]
-        if i % 4 == 0 or i == vlm.n_layers - 1:
-            tops[i] = top_tokens(vlm, lp, args.k)
+    for i in range(n_layers):
+        lp = lever.logit_lens(m, cache[f"lm.blocks.{i}.resid_post"][0, mask])  # [n_img, vocab]
+        if i % 4 == 0 or i == n_layers - 1:
+            tops[i] = lever.top_tokens(m, lp, args.k)
         for c, tid in concept_ids.items():
             concept_maps[c].append(lp[:, tid].exp().reshape(gh, gw).cpu())
 
@@ -75,17 +76,9 @@ def main():
         print(f"layer {i:>2}: " + ", ".join(f"{t!r}×{firsts.count(t)}" for t in common))
 
     image = Image.open(args.image).convert("RGB")
-    show = [l for l in range(vlm.n_layers) if l % max(1, vlm.n_layers // 6) == 0][:6] + [vlm.n_layers - 1]
+    show = [l for l in range(n_layers) if l % max(1, n_layers // 6) == 0][:6] + [n_layers - 1]
     for c, maps in concept_maps.items():
-        fig, axes = plt.subplots(1, len(show) + 1, figsize=(3 * (len(show) + 1), 3))
-        axes[0].imshow(image)
-        axes[0].set_title("input")
-        for ax, l in zip(axes[1:], show):
-            ax.imshow(maps[l], cmap="magma")
-            ax.set_title(f"L{l} P({c!r})\nmax={maps[l].max():.2g}")
-        for ax in axes:
-            ax.axis("off")
-        fig.tight_layout()
+        fig = patch_maps([maps[l] for l in show], [f"L{l} P({c!r})" for l in show], image=image)
         fig.savefig(out / f"concept_{c.replace(' ', '_')}.png", dpi=120)
         plt.close(fig)
     print(f"wrote {out}/")

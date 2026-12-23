@@ -12,7 +12,7 @@ from conftest import TINY_VIT
 from transformers import CLIPConfig, CLIPModel, SiglipConfig, SiglipModel
 
 import lever
-from lever.adapters import CLIPAdapter, SiglipAdapter
+from lever.models import CLIPAdapter, SiglipAdapter
 from lever.core import CapabilityError
 
 TEXT = dict(hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=2)

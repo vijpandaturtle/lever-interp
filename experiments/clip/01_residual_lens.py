@@ -15,7 +15,8 @@ import matplotlib.pyplot as plt
 import torch
 from PIL import Image
 
-from lever import label_probs, load_clip, record
+import lever
+from lever.evaluate import ZeroShotHead
 
 
 def main():
@@ -28,17 +29,23 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    clip = load_clip(args.model)
+    m = lever.load(args.model)
     image = Image.open(args.image).convert("RGB")
-    pv = clip.pixels(image)
-    text = clip.encode_text(args.labels)
+    pv = lever.pixels(m, image)
+    # Labels are full prompts already, so a single "{}" template.
+    head = ZeroShotHead.build(m, m.processor.tokenizer, args.labels, templates=("{}",))
+    text = head.text
 
-    points = {"embed": clip.vision.pre_layrnorm} | {f"L{i}": l for i, l in enumerate(clip.layers)}
-    with torch.no_grad(), record(points) as cache:
-        clip.vision(pixel_values=pv)
+    points = {"embed": "vision.embed"} | {f"L{i}": f"vision.blocks.{i}.resid_post" for i in range(m.n_layers("vision"))}
+    with torch.no_grad(), m.record(list(points.values())) as cache:
+        m.model.vision_model(pixel_values=pv)
+    cache = {short: cache[full] for short, full in points.items()}
     names = list(points)
 
-    cls_probs = torch.stack([label_probs(clip, clip.lens(cache[n][:, 0]), text)[0] for n in names]).cpu()
+    def probs(emb):
+        return head.probs(head.logits(emb))
+
+    cls_probs = torch.stack([probs(lever.joint_lens(m, cache[n][:, 0]))[0] for n in names]).cpu()
     final = cls_probs[-1]
     print("final:", ", ".join(f"{l!r}={p:.2f}" for l, p in zip(args.labels, final.tolist())))
     for n, row in zip(names, cls_probs):
@@ -61,7 +68,7 @@ def main():
     axes[0].imshow(image)
     axes[0].set_title("input")
     for ax, n in zip(axes[1:], show):
-        sims = (clip.lens(cache[n][0, 1:]) @ text[top]).reshape(side, side).cpu()
+        sims = (lever.joint_lens(m, cache[n][0, 1:]).cpu().float() @ text[top]).reshape(side, side)
         ax.imshow(sims, cmap="magma")
         ax.set_title(f"{n} cos(patch, {args.labels[top]!r})", fontsize=7)
     for ax in axes:

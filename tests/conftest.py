@@ -13,7 +13,7 @@ from transformers import (
     Qwen3VLForConditionalGeneration,
 )
 
-from lever import CLIP, wrap_model
+import lever
 
 TEXT = dict(hidden_size=64, intermediate_size=128, num_hidden_layers=3, num_attention_heads=4, num_key_value_heads=2)
 TINY_VIT = dict(hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=2, image_size=32, patch_size=8)
@@ -70,7 +70,7 @@ def tiny(request):
     torch.manual_seed(0)
     build, make_inputs = {"llava": (_llava, llava_inputs), "qwen2_5_vl": (_qwen25, qwen_inputs), "qwen3_vl": (_qwen3, qwen_inputs)}[request.param]
     model = build().eval()
-    return wrap_model(model), make_inputs(model)
+    return lever.wrap(model), make_inputs(model)
 
 
 @pytest.fixture
@@ -87,4 +87,4 @@ def tiny_clip():
         for n, p in model.named_parameters():
             if "layer_norm" in n or "layrnorm" in n or n.endswith("bias"):
                 p.add_(0.1 * torch.randn_like(p))
-    return CLIP(model, None), torch.randn(2, 3, 32, 32)
+    return lever.wrap(model), torch.randn(2, 3, 32, 32)

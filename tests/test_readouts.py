@@ -1,4 +1,4 @@
-"""lever.zero_shot: the Phase 1 metric reproduces the models' own scores, follows patches, and
+"""lever.evaluate.readouts: the Phase 1 metric reproduces the models' own scores, follows patches, and
 computes restoration the way 05_PREREG.md defines it.
 
 References are computed straight from the HF modules (not through lever's hooks), on the same tiny
@@ -7,10 +7,10 @@ perturbed CLIP and SigLIP the adapter tests use.
 
 import pytest
 import torch
-from test_adapters_contrastive import _clip, _perturb, _siglip
+from test_models_contrastive import _clip, _perturb, _siglip
 
 import lever
-from lever.zero_shot import ZeroShotHead, logit_diff, restored_fraction, text_padding
+from lever.evaluate import ZeroShotHead, logit_diff, restored_fraction, text_padding
 
 CLASSES = ["tench", "gas pump", "church"]
 
