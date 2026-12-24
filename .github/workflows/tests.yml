@@ -1,5 +1,5 @@
 # Run the test suite on every push and pull request. The tests use tiny random-weight models, so
-# they need no Hugging Face downloads and no GPU.
+# they need no GPU and no model downloads (the text tests fetch GPT-2's tokenizer).
 name: tests
 
 on:
@@ -14,5 +14,5 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync --locked --extra text
       - run: uv run pytest -q

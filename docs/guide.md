@@ -17,6 +17,8 @@ cd lever-interp
 uv sync
 ```
 
+For text models (`lever.text`), add the `text` extra: `uv sync --extra text`.
+
 Runs on CUDA, Apple silicon (MPS) or CPU. Weights download from Hugging Face on first use.
 
 ## Quickstart
@@ -64,6 +66,22 @@ pv = lever.pixels(m, Image.open("apple.jpg"))
 comps, names = lever.decompose_image_embedding(m, pv)   # sums exactly to the real embedding
 ```
 
+### Run a technique on a text model
+
+```python
+from pathlib import Path
+from transformer_lens import HookedTransformer
+from lever.text.causal_interventions import ablation
+
+model = HookedTransformer.from_pretrained("gpt2")
+r = ablation.compute(model, ["When Mary and John went to the store, John gave a drink to"],
+                     [" Mary"], [" John"], Path("out"))
+r.data["top_heads"]
+```
+
+`lever.text` also covers patching, circuits, probes, SAE features, steering and model editing. It runs on
+TransformerLens, not on lever's own hooks.
+
 ### Diff a fine-tune against its base
 
 ```python
@@ -92,6 +110,7 @@ Fused qkv (Qwen's ViT) and grouped-query attention (Qwen/Llama LMs) are handled 
 | `lever.read` | What is represented, and where? | `logit_lens`, `joint_lens`, `decompose_image_embedding`, `image_features`, `linear_cka`, `weight_diff`, `delta_spectrum` |
 | `lever.intervene` | What does the model actually use? | `patch_sweep`, `ablate`, `mean_activations`, `steer`, `blend`, `task_vector`, `edit_parameters` |
 | `lever.evaluate` | How do we score and compare? | `ZeroShotHead`, `logit_diff`, `restored_fraction`, `bootstrap_ci`, `counterfactual_eval` |
+| `lever.text` | The same questions, for text models | one module per technique, each with a `compute` |
 | `lever.stimuli` | Controlled inputs | `typographic_stimuli`, `stamp_label`, `patch_coverage` |
 | `lever.viz` | Plots from tensors and saved results | `heatmap`, `patch_maps` |
 | `lever.results` | Results that record how they were made | `Result`, `Provenance` |
@@ -111,6 +130,7 @@ model's own forward pass: you always call the real Hugging Face model as `m.mode
 | SigLIP | `SiglipAdapter` | ✅ tested, run on real weights |
 | LLaVA (CLIP or SigLIP tower) | `LlavaAdapter` | ✅ tested on tiny models |
 | Qwen2.5-VL, Qwen3-VL | `Qwen25VLAdapter`, `Qwen3VLAdapter` | ✅ tested on tiny models |
+| Text models (GPT-2, Llama, Qwen, Gemma) | none: `lever.text` uses TransformerLens | ✅ tested on tiny models, run on GPT-2 |
 
 Adapters are chosen by `config.model_type`, so fine-tunes of these architectures need no setup.
 Adding an architecture is a short `TowerSpec` of module paths; see `lever/models/llava.py`.

@@ -20,6 +20,14 @@ dependencies = [
     "safetensors",
 ]
 
+[project.optional-dependencies]
+# lever.text: text models, on TransformerLens
+text = [
+    # 4.0 removed HookedTransformer, which lever.text is written against.
+    "transformer-lens>=3.5,<4",
+    "sae-lens",
+]
+
 [dependency-groups]
 dev = ["pytest", "ipykernel"]
 docs = [

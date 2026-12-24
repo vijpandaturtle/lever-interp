@@ -21,6 +21,7 @@ src/lever/
                weight diffs and per-head weight circuits
   intervene/   what is used: activation patching sweeps, zero/mean ablation, steering, weight edits
   evaluate/    zero-shot readouts, counterfactual flip rates, metrics and bootstrap CIs
+  text/        text models on TransformerLens: patching, circuits, probes, SAE features, steering, editing
   stimuli.py   typographic minimal pairs and pixel-to-patch masks
   viz.py       plots from tensors and saved Results
   results.py   self-describing saved results with provenance

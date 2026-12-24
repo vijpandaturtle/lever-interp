@@ -5,6 +5,7 @@
     lever.read        what is represented, and where (lenses, decomposition, features, CKA, weight diffs)
     lever.intervene   what is causally used (patching, ablation, steering, weight edits)
     lever.evaluate    readouts, counterfactuals, metrics and statistics
+    lever.text        techniques for text models, on TransformerLens (needs the text extra)
     lever.stimuli     controlled image edits (typographic minimal pairs)
     lever.viz         plots from tensors and Results (needs matplotlib)
     lever.results     saved, self-describing results

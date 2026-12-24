@@ -5,6 +5,7 @@
     read / intervene / evaluate / stimuli / results
                never import models: a technique that reaches for one architecture's adapter
                isn't model-agnostic any more
+    text       imports nothing else from lever: it runs on TransformerLens, not lever.core
     viz        imports only results: plots must work on saved results without weights
 """
 
@@ -21,6 +22,7 @@ ALLOWED = {
     "intervene": {"core", "intervene", "evaluate"},
     "evaluate": {"core", "evaluate"},
     "stimuli": set(),
+    "text": {"text"},
     "results": {"core"},
     "viz": {"results"},
 }
